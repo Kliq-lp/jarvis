@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>JARVIS — Interface Holográfica | Kliq</title>
+<meta name="description" content="Interface holográfica estilo laboratório futurista controlada pelas mãos na câmera: painéis de luz, cubo 3D sobre a palma, pinch pra arrastar.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='34' fill='none' stroke='%2338e1ff' stroke-width='8'/><circle cx='50' cy='50' r='14' fill='%23bffcff'/></svg>">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<main class="palco">
+  <video id="camera" autoplay playsinline muted></video>
+  <div class="veu"></div>
+  <canvas id="tela"></canvas>
+
+  <header class="topo">
+    <div class="logo"><span class="anel"></span> J.A.R.V.I.S. <small>interface holográfica</small></div>
+    <div id="status" class="status">sistemas em espera</div>
+  </header>
+
+  <section id="inicio" class="inicio">
+    <div class="cartao">
+      <p class="selo">HAND TRACKING · HOLOGRAMA NO NAVEGADOR</p>
+      <h1>Bem-vindo de volta,<br><span>senhor.</span></h1>
+      <p class="sub">Você na câmera, painéis de luz flutuando ao redor e um cubo de energia sobre a sua palma. Nada é gravado nem enviado — tudo roda no seu navegador.</p>
+      <button id="btn-camera" class="btn-principal">◉ Ativar câmera e hologramas</button>
+      <button id="btn-demo" class="btn-demo">Ver modo demo (sem câmera)</button>
+      <ol id="passos" class="passos" hidden>
+        <li data-passo="permissao">Pedindo permissão da câmera…</li>
+        <li data-passo="camera">Câmera aberta — você aparece na tela</li>
+        <li data-passo="ia">Carregando a IA das mãos…</li>
+        <li data-passo="pronto">Hologramas online. Mostre a palma da mão</li>
+      </ol>
+      <div id="erro" class="erro" hidden></div>
+      <h2 class="guia-titulo">Como comandar</h2>
+      <div class="guia">
+        <div class="card"><div class="emoji">✋</div><strong>Palma aberta</strong><span>O cubo de luz nasce flutuando sobre a sua palma e gira sozinho.</span></div>
+        <div class="card"><div class="emoji">🤏</div><strong>Pinch (juntar polegar + indicador)</strong><span>Segure um painel ou o cubo e arraste pra onde quiser. Solte pra largar.</span></div>
+        <div class="card"><div class="emoji">🙌</div><strong>Duas mãos afastando</strong><span>Afaste as duas mãos pra ampliar os hologramas; aproxime pra diminuir.</span></div>
+        <div class="card"><div class="emoji">👋</div><strong>Varrer pro lado</strong><span>Mão aberta varrendo rápido troca o painel em destaque.</span></div>
+      </div>
+      <p class="dica">Lugar iluminado, mãos inteiras no quadro. Funciona no celular e no PC, em pé ou deitado.</p>
+    </div>
+  </section>
+
+  <div id="controles" class="controles" hidden>
+    <button id="btn-guia" class="btn-ctl destaque">◉ Comandos</button>
+    <button id="btn-reset" class="btn-ctl">⌂ Recentralizar painéis</button>
+    <button id="btn-trocar" class="btn-ctl">🔄 Trocar câmera</button>
+    <button id="btn-retry" class="btn-ctl" hidden>↻ Tentar de novo</button>
+  </div>
+  <div class="rodape">holograma original · MediaPipe Hands · Kliq</div>
+</main>
+<script type="module" src="script.js?v=1"></script>
+</body>
+</html>
