@@ -15,18 +15,20 @@ window.__eventos = [];
 let escalaGlobal = 1;                 // duas mãos afastando amplia
 let foco = 0;                         // painel em destaque (varrer troca)
 const PAINEIS_BASE = [
-  { id:'status', titulo:'SYSTEM STATUS',      x:.035, y:.13, w:.27, h:.30 },
-  { id:'rede',   titulo:'NETWORK // UPLINK',  x:.695, y:.13, w:.27, h:.26 },
-  { id:'relogio',titulo:'CLOCK',              x:.695, y:.44, w:.27, h:.20 },
-  { id:'log',    titulo:'DIAGNOSTICS LOG',    x:.035, y:.48, w:.27, h:.24 },
-  { id:'audio',  titulo:'AUDIO SPECTRUM',     x:.36,  y:.76, w:.28, h:.17 },
+  { id:'brasil', titulo:'🇧🇷 BRASIL AO VIVO',   x:.03,  y:.115, w:.275, h:.30 },
+  { id:'clima',  titulo:'☀ CAMPINAS · CLIMA',  x:.03,  y:.445, w:.275, h:.25 },
+  { id:'relogio',titulo:'CLOCK',               x:.03,  y:.725, w:.275, h:.17 },
+  { id:'trump',  titulo:'🍊 ALERTA LARANJA',   x:.695, y:.115, w:.275, h:.30, laranja:true },
+  { id:'status', titulo:'SYSTEM STATUS',       x:.695, y:.445, w:.275, h:.25 },
+  { id:'rede',   titulo:'NETWORK // UPLINK',   x:.695, y:.725, w:.275, h:.17 },
 ];
 let paineis = [];
 function resetPaineis(){
   paineis = PAINEIS_BASE.map(p=>({...p}));
   if (innerWidth < innerHeight){          // celular em pé: painéis mais largos, sem cortar texto
-    const retrato = { status:[.03,.11,.44,.24], rede:[.53,.11,.44,.22], relogio:[.53,.37,.44,.16],
-                      log:[.03,.39,.44,.20], audio:[.22,.63,.56,.14] };
+    const retrato = { brasil:[.025,.105,.465,.225], trump:[.51,.105,.465,.225],
+                      clima:[.025,.35,.465,.20], status:[.51,.35,.465,.20],
+                      relogio:[.025,.57,.465,.155], rede:[.51,.57,.465,.155] };
     for (const p of paineis){ const r = retrato[p.id]; if (r) [p.x,p.y,p.w,p.h] = r; }
   }
   escalaGlobal = 1; foco = 0;
@@ -36,10 +38,143 @@ const cubo = { x:.5, y:.42, r:.085, solto:false, vx:0, vy:0, giro:0 };
 let maosAtuais = [];                  // [{lm, centro, pinch, pinchPonto, aberta, tamanho}]
 let arrastando = null;                // {tipo:'painel'|'cubo', ref, dx, dy}
 let pinchAnterior = [false,false];
+let pinchFecharInicio = 0;
 let distDuasMaos = null;
 let historicoPalma = [];              // pra detectar varrer
 let ultimoVarre = 0;
 const logs = ['> boot sequence .......... OK','> hand tracking .......... ONLINE','> hologram projector ..... 98%','> uplink ................. ESTÁVEL','> todos os sistemas nominais'];
+
+// ---------- dados reais do Brasil (APIs públicas, sem chave) ----------
+const dados = { dolar:null, euro:null, selic:null, ipca:null, populacao:null,
+  clima:null, atualizadoEm:null, fontesOk:[], fontesFalha:[] };
+const fmtBRL = v => v==null ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtPct = v => v==null ? '' : (Number(v)>=0?'+':'') + Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '% hoje';
+async function buscarJSON(url){
+  const ctl = new AbortController(); const timer = setTimeout(()=>ctl.abort(), 7000);
+  try{ const r = await fetch(url, { signal:ctl.signal }); if (!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }
+  finally{ clearTimeout(timer); }
+}
+const CLIMA_TXT = {0:'céu limpo ☀',1:'quase limpo 🌤',2:'parcialmente nublado ⛅',3:'nublado ☁',45:'neblina 🌫',48:'neblina 🌫',
+  51:'garoa 🌦',53:'garoa 🌦',55:'garoa forte 🌦',61:'chuva leve 🌧',63:'chuva 🌧',65:'chuva forte 🌧',
+  80:'pancadas de chuva 🌦',81:'pancadas de chuva 🌦',82:'temporal 🌩',95:'trovoada ⛈',96:'trovoada ⛈',99:'trovoada ⛈'};
+async function atualizarDados(){
+  dados.fontesOk = []; dados.fontesFalha = [];
+  const tarefas = [
+    ['AwesomeAPI', async ()=>{ const j = await buscarJSON('https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL');
+      dados.dolar = { valor:+j.USDBRL.bid, variacao:+j.USDBRL.pctChange, quando:j.USDBRL.create_date };
+      dados.euro  = { valor:+j.EURBRL.bid, variacao:+j.EURBRL.pctChange, quando:j.EURBRL.create_date }; }],
+    ['Open-Meteo', async ()=>{ const j = await buscarJSON('https://api.open-meteo.com/v1/forecast?latitude=-22.9056&longitude=-47.0608&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=America%2FSao_Paulo');
+      dados.clima = { temp:j.current.temperature_2m, umidade:j.current.relative_humidity_2m,
+        vento:j.current.wind_speed_10m, texto:CLIMA_TXT[j.current.weather_code] || 'tempo variável',
+        max:j.daily?.temperature_2m_max?.[0], min:j.daily?.temperature_2m_min?.[0] }; }],
+    ['Banco Central', async ()=>{ const [s,i] = await Promise.all([
+        buscarJSON('https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json'),
+        buscarJSON('https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados/ultimos/1?formato=json') ]);
+      dados.selic = { valor:+s[0].valor, quando:s[0].data };
+      dados.ipca  = { valor:+i[0].valor, quando:i[0].data }; }],
+    ['IBGE', async ()=>{ const j = await buscarJSON('https://servicodados.ibge.gov.br/api/v1/projecoes/populacao');
+      dados.populacao = j.populacao; }],
+  ];
+  await Promise.allSettled(tarefas.map(async ([nome,fn])=>{
+    try{ await fn(); dados.fontesOk.push(nome); }catch(e){ dados.fontesFalha.push(nome); } }));
+  dados.atualizadoEm = new Date();
+  window.__eventos.push('dados:' + (dados.fontesOk.join(',') || 'nenhuma fonte'));
+  if (expandidoId) preencherExpandido(expandidoId);   // atualiza o painel aberto
+}
+atualizarDados();
+setInterval(atualizarDados, 5*60*1000);               // refresca a cada 5 min
+
+// ---------- painel satírico: ALERTA LARANJA 🍊 (zoeira, sem ameaça) ----------
+const PIADAS_TRUMP = [
+  'Nível de bronzeamento artificial: CRÍTICO 🍊',
+  'Tarifa nova detectada… até no cafezinho? ☕',
+  'Muro de ideias segue sem financiamento 🧱',
+  'Cabelo em modo voo autônomo 💨',
+  'Sensor de fake news apitou de novo 📢',
+  'Ego maior que o orçamento da NASA 🚀',
+  'Tweet furioso previsto para as 3h da manhã 🐦',
+  'Prometeu, prometeu… e o relatório cadê? 📄',
+  'Diplomacia nível: gritar no microfone 🎤',
+  'O laranja oficial foi atualizado pra versão 2.0 🍊',
+];
+
+// ---------- expandir / fechar painel ----------
+let expandidoId = null;
+const expandidoEl = $('expandido');
+function linhaDado(rotulo, valor, extra, negativo){
+  return `<div class="linha-dado"><span>${rotulo}</span><strong>${valor}${extra?`<small class="${negativo?'neg':''}">${extra}</small>`:''}</strong></div>`;
+}
+function conteudoExpandido(id){
+  const hora = dados.atualizadoEm ? dados.atualizadoEm.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '—';
+  const semDados = '<p class="texto">Sem conexão com as fontes agora, senhor. Os hologramas seguem online e eu tento de novo em alguns minutos. 📡</p>';
+  if (id==='brasil'){
+    if (!dados.dolar && !dados.selic) return { html:semDados, fonte:'Fontes: AwesomeAPI · Banco Central · IBGE' };
+    return { html:
+      linhaDado('💵 Dólar comercial', fmtBRL(dados.dolar?.valor), fmtPct(dados.dolar?.variacao), dados.dolar?.variacao<0) +
+      linhaDado('💶 Euro comercial', fmtBRL(dados.euro?.valor), fmtPct(dados.euro?.variacao), dados.euro?.variacao<0) +
+      linhaDado('🏦 Selic (meta)', dados.selic ? dados.selic.valor.toLocaleString('pt-BR')+'% a.a.' : '—', dados.selic ? 'desde '+dados.selic.quando : '') +
+      linhaDado('📈 IPCA (mês)', dados.ipca ? dados.ipca.valor.toLocaleString('pt-BR')+'%' : '—', dados.ipca ? 'referência '+dados.ipca.quando : '') +
+      linhaDado('👥 População do Brasil', dados.populacao ? Number(dados.populacao).toLocaleString('pt-BR') : '—', 'projeção IBGE'),
+      fonte:`Fontes ao vivo: AwesomeAPI · Banco Central (SGS) · IBGE — atualizado às ${hora}` };
+  }
+  if (id==='clima'){
+    if (!dados.clima) return { html:semDados, fonte:'Fonte: Open-Meteo' };
+    const c = dados.clima;
+    return { html:
+      linhaDado('🌡 Temperatura agora', Math.round(c.temp)+'°C', c.texto) +
+      linhaDado('🔺 Máxima de hoje', c.max!=null ? Math.round(c.max)+'°C' : '—') +
+      linhaDado('🔻 Mínima de hoje', c.min!=null ? Math.round(c.min)+'°C' : '—') +
+      linhaDado('💧 Umidade do ar', Math.round(c.umidade)+'%') +
+      linhaDado('💨 Vento', Math.round(c.vento)+' km/h'),
+      fonte:`Fonte ao vivo: Open-Meteo (Campinas/SP) — atualizado às ${hora}` };
+  }
+  if (id==='trump'){
+    const piadas = [...PIADAS_TRUMP].sort(()=>Math.random()-.5).slice(0,4);
+    return { html:'<p class="texto">🍊 <strong>Relatório de sátira do laboratório</strong> — monitoramento bem-humorado do presidente dos EUA:</p>' +
+      piadas.map(p=>`<div class="linha-dado"><span>${p}</span><strong>⚠</strong></div>`).join('') +
+      '<p class="texto">Conclusão do JARVIS: o Brasil segue de boa, com cafezinho, futebol e dólar sendo vigiado no painel ao lado. 🇧🇷</p>',
+      fonte:'Fonte: departamento de zoeira do laboratório (sátira, sem dados oficiais)' };
+  }
+  if (id==='relogio'){
+    const d = new Date();
+    return { html:
+      linhaDado('🕐 Hora agora', d.toLocaleTimeString('pt-BR')) +
+      linhaDado('📅 Data', d.toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'})) +
+      linhaDado('🗓 Dia da semana', d.toLocaleDateString('pt-BR',{weekday:'long'})),
+      fonte:'Relógio do seu aparelho (America/Sao_Paulo)' };
+  }
+  if (id==='status') return { html:'<p class="texto">Todos os sistemas do laboratório nominais, senhor: hand tracking online, projetor holográfico em 98%, uplink estável e cubo de energia sob controle da sua palma. ✋</p>' +
+    linhaDado('🤖 IA das mãos','ONLINE') + linhaDado('🔋 Energia do cubo','98%') + linhaDado('📡 Uplink','ESTÁVEL'),
+    fonte:'Telemetria interna do laboratório (simulada)' };
+  return { html:'<p class="texto">Rede do laboratório operando: nós holográficos sincronizados e tráfego fluindo sem congestionamento. Os dados reais do Brasil chegam pelas APIs públicas dos painéis vizinhos. 🌐</p>' +
+    linhaDado('🌐 Nós ativos','14') + linhaDado('📶 Latência','baixa') +
+    linhaDado('🇧🇷 Fontes BR online', dados.fontesOk.length ? dados.fontesOk.join(' · ') : 'conectando…'),
+    fonte:`Atualizado às ${hora}` };
+}
+function preencherExpandido(id){
+  const painel = paineis.find(p=>p.id===id) || PAINEIS_BASE.find(p=>p.id===id);
+  const { html, fonte } = conteudoExpandido(id);
+  $('expandido-titulo').textContent = painel ? painel.titulo : id;
+  $('expandido-conteudo').innerHTML = html;
+  $('expandido-fonte').textContent = fonte;
+  document.querySelector('.expandido-caixa').classList.toggle('laranja', id==='trump');
+}
+function expandirPainel(id){
+  expandidoId = id; preencherExpandido(id);
+  expandidoEl.hidden = false;
+  window.__eventos.push('expandiu:'+id);
+  statusEl.textContent = '👆 painel expandido — clique ou pinch rápido pra fechar';
+}
+function fecharExpandido(){
+  if (!expandidoId) return;
+  window.__eventos.push('fechou:'+expandidoId);
+  expandidoId = null; expandidoEl.hidden = true;
+  statusEl.textContent = '◉ hologramas online — mostre a palma da mão';
+}
+expandidoEl.addEventListener('click', fecharExpandido);
+$('btn-fechar-expandido').addEventListener('click', e=>{ e.stopPropagation(); fecharExpandido(); });
+addEventListener('keydown', e=>{ if (e.key==='Escape') fecharExpandido(); });
+window.__jarvis = { expandir:expandirPainel, fechar:fecharExpandido, dados };
 
 function ajustarCanvas(){ tela.width = innerWidth; tela.height = innerHeight; } // DPR 1: leve
 addEventListener('resize', ajustarCanvas); ajustarCanvas();
@@ -79,7 +214,15 @@ function processarGestos(maos, agora){
   if (!mao){ arrastando = null; pinchAnterior = [false,false]; historicoPalma = []; return; }
   const ponto = telaXY(mao.pinchPonto);
 
-  // pinch: pegar / arrastar / soltar
+  // painel expandido: pinch rápido em qualquer lugar fecha
+  if (expandidoId){
+    if (mao.pinch && !pinchAnterior[0]) pinchFecharInicio = agora;
+    if (!mao.pinch && pinchAnterior[0] && pinchFecharInicio && agora-pinchFecharInicio < 600){ fecharExpandido(); pinchFecharInicio = 0; }
+    pinchAnterior[0] = mao.pinch;
+    return;
+  }
+
+  // pinch: pegar / arrastar / soltar (rápido e parado = expandir o painel)
   if (mao.pinch && !pinchAnterior[0] && !arrastando){
     const dc = Math.hypot(ponto.x-cubo.x, ponto.y-cubo.y);
     if (dc < cubo.r*escalaGlobal*1.7){ arrastando = { tipo:'cubo', dx:cubo.x-ponto.x, dy:cubo.y-ponto.y }; cubo.solto = true; }
@@ -89,13 +232,20 @@ function processarGestos(maos, agora){
         if (ponto.x>p.x && ponto.x<p.x+w && ponto.y>p.y && ponto.y<p.y+h){
           arrastando = { tipo:'painel', ref:p, dx:p.x-ponto.x, dy:p.y-ponto.y }; foco = i; break; } }
     }
-    if (arrastando){ window.__eventos.push('pegou:'+arrastando.tipo); statusEl.textContent = '🤏 segurando '+(arrastando.tipo==='cubo'?'o cubo':'o painel')+' — arraste e solte'; }
+    if (arrastando){ arrastando.inicio = agora; arrastando.x0 = ponto.x; arrastando.y0 = ponto.y; arrastando.moveu = 0;
+      window.__eventos.push('pegou:'+arrastando.tipo); statusEl.textContent = '🤏 segurando '+(arrastando.tipo==='cubo'?'o cubo':'o painel')+' — arraste, ou solte rápido pra expandir'; }
   }
   if (mao.pinch && arrastando){
+    arrastando.moveu = Math.max(arrastando.moveu||0, Math.hypot(ponto.x-arrastando.x0, ponto.y-arrastando.y0));
     if (arrastando.tipo==='cubo'){ cubo.x = clamp(ponto.x+arrastando.dx,.05,.95); cubo.y = clamp(ponto.y+arrastando.dy,.08,.92); }
     else { arrastando.ref.x = clamp(ponto.x+arrastando.dx,-.1,.92); arrastando.ref.y = clamp(ponto.y+arrastando.dy,.04,.9); }
   }
-  if (!mao.pinch && arrastando){ window.__eventos.push('soltou:'+arrastando.tipo); arrastando = null; }
+  if (!mao.pinch && arrastando){
+    const foiToque = arrastando.tipo==='painel' && agora-(arrastando.inicio||0) < 450 && (arrastando.moveu||0) < .035;
+    window.__eventos.push('soltou:'+arrastando.tipo);
+    const ref = arrastando.ref; arrastando = null;
+    if (foiToque) expandirPainel(ref.id);
+  }
   pinchAnterior[0] = mao.pinch;
 
   // cubo sobre a palma aberta (se não foi largado longe)
@@ -123,10 +273,10 @@ function processarGestos(maos, agora){
 
 // ---------- desenho holográfico ----------
 const CONEXOES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-function painelMoldura(x,y,w,h,destaque,titulo){
+function painelMoldura(x,y,w,h,destaque,titulo,laranja){
   ctx.save();
-  ctx.fillStyle = destaque ? 'rgba(10,90,150,.34)' : 'rgba(6,55,100,.30)';
-  ctx.strokeStyle = destaque ? 'rgba(140,240,255,.95)' : 'rgba(56,225,255,.65)';
+  ctx.fillStyle = laranja ? 'rgba(120,55,5,.36)' : (destaque ? 'rgba(10,90,150,.34)' : 'rgba(6,55,100,.30)');
+  ctx.strokeStyle = laranja ? 'rgba(255,170,80,.9)' : (destaque ? 'rgba(140,240,255,.95)' : 'rgba(56,225,255,.65)');
   ctx.lineWidth = destaque ? 2 : 1.2;
   ctx.beginPath(); ctx.rect(x,y,w,h); ctx.fill(); ctx.stroke();
   const c = Math.min(16, w*.12);                       // cantos tecnológicos
@@ -135,8 +285,8 @@ function painelMoldura(x,y,w,h,destaque,titulo){
   for (const [cx,cy,sx,sy] of [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]]){
     ctx.moveTo(cx+sx*c,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+sy*c); }
   ctx.stroke();
-  ctx.fillStyle = 'rgba(56,225,255,.16)'; ctx.fillRect(x,y,w,22);
-  ctx.fillStyle = '#bffcff'; ctx.font = '700 11px "Segoe UI",sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = laranja ? 'rgba(255,140,40,.22)' : 'rgba(56,225,255,.16)'; ctx.fillRect(x,y,w,22);
+  ctx.fillStyle = laranja ? '#ffd9ae' : '#bffcff'; ctx.font = '700 11px "Segoe UI",sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(titulo, x+9, y+15);
   ctx.fillStyle = 'rgba(123,241,168,.9)'; ctx.beginPath(); ctx.arc(x+w-13,y+11,3.4,0,7); ctx.fill();
   ctx.restore();
@@ -186,6 +336,49 @@ function espectro(x,y,w,h,t){
   for (let i=0;i<n;i++){ const v = .25+.75*Math.abs(Math.sin(t*3.1+i*.7)*Math.sin(t*1.3+i*.23));
     ctx.fillStyle = `rgba(56,225,255,${.35+v*.6})`;
     ctx.fillRect(x+i*bw+1, y+h-v*h, bw-2, v*h); }
+}
+function linhasPainel(x,y,w,h,linhas,corValor){
+  // linhas: [[rótulo, valor], ...] — valor grande à direita
+  const passo = Math.min(34, h/Math.max(1,linhas.length));
+  linhas.forEach(([rotulo,valor],i)=>{
+    const yy = y + passo*(i+.72);
+    ctx.font = '600 10.5px "Segoe UI",sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#8fd8f2';
+    ctx.fillText(rotulo, x, yy);
+    ctx.font = `800 ${Math.round(clamp(w*.085,13,19))}px "Segoe UI",sans-serif`; ctx.textAlign = 'right';
+    ctx.fillStyle = corValor || '#eafcff'; ctx.fillText(valor, x+w, yy);
+  });
+  ctx.textAlign = 'left';
+}
+function painelBrasil(x,y,w,h){
+  if (!dados.dolar && !dados.selic){ linhasPainel(x,y,w,h,[['buscando dados','…'],['AwesomeAPI · BCB','📡']]); return; }
+  linhasPainel(x,y,w,h,[
+    ['💵 Dólar', fmtBRL(dados.dolar?.valor)],
+    ['💶 Euro', fmtBRL(dados.euro?.valor)],
+    ['🏦 Selic', dados.selic ? dados.selic.valor.toLocaleString('pt-BR')+'%' : '—'],
+    ['📈 IPCA mês', dados.ipca ? dados.ipca.valor.toLocaleString('pt-BR')+'%' : '—'],
+  ]);
+}
+function painelClima(x,y,w,h){
+  if (!dados.clima){ linhasPainel(x,y,w,h,[['buscando clima','…'],['Open-Meteo','📡']]); return; }
+  const c = dados.clima;
+  linhasPainel(x,y,w,h,[
+    ['🌡 Agora', Math.round(c.temp)+'°C'],
+    ['⛅ Céu', (c.texto.match(/\p{Extended_Pictographic}/u)||['—'])[0]],
+    ['💧 Umidade', Math.round(c.umidade)+'%'],
+  ]);
+}
+function painelTrump(x,y,w,h,t){
+  const piada = PIADAS_TRUMP[Math.floor(t/4) % PIADAS_TRUMP.length];
+  ctx.font = `${Math.round(clamp(w*.17,26,42))}px serif`; ctx.textAlign = 'center';
+  ctx.fillText('🍊', x+w/2, y+Math.min(52,h*.42));
+  ctx.font = '700 12px "Segoe UI",sans-serif'; ctx.fillStyle = '#ffd9ae';
+  const palavras = piada.split(' '); let linha = '', ly = y+Math.min(52,h*.42)+24;
+  for (const palavra of palavras){
+    if (ctx.measureText(linha+' '+palavra).width > w-8 && linha){ ctx.fillText(linha, x+w/2, ly); ly += 17; linha = palavra; }
+    else linha = linha ? linha+' '+palavra : palavra;
+  }
+  if (linha && ly < y+h) ctx.fillText(linha, x+w/2, ly);
+  ctx.textAlign = 'left';
 }
 function desenharCubo(cx,cy,r,t){
   cubo.giro += .016;
@@ -253,14 +446,15 @@ function desenhar(agora){
   paineis.forEach((p,i)=>{
     const flutua = Math.sin(t*1.1 + i*1.7)*4;
     const x=p.x*W, y=p.y*H+flutua, w=p.w*W*escalaGlobal, h=p.h*H*escalaGlobal;
-    painelMoldura(x,y,w,h,i===foco,p.titulo);
+    painelMoldura(x,y,w,h,i===foco,p.titulo,p.laranja);
     const ix=x+12, iy=y+34, iw=w-24, ih=h-46;
     if (ih < 20 || iw < 40) return;
-    if (p.id==='status') barras(ix,iy+8,iw,t);
+    if (p.id==='brasil') painelBrasil(ix,iy,iw,ih);
+    else if (p.id==='clima') painelClima(ix,iy,iw,ih);
+    else if (p.id==='trump') painelTrump(ix,iy,iw,ih,t);
+    else if (p.id==='status') barras(ix,iy+8,iw,t);
     else if (p.id==='rede') rede(ix,iy,iw,ih,t);
     else if (p.id==='relogio') relogio(ix,iy-8,iw,ih+16);
-    else if (p.id==='log') logPainel(ix,iy,iw,ih,t);
-    else if (p.id==='audio') espectro(ix,iy,iw,ih,t);
   });
   desenharCubo(cubo.x*W, cubo.y*H + Math.sin(t*1.6)*5, cubo.r*Math.min(W,H)*escalaGlobal, t);
   desenharMaos(maosAtuais);
@@ -387,6 +581,32 @@ function loopCamera(agora){
   requestAnimationFrame(loopCamera);
 }
 
+// ---------- mouse/toque: clicar expande, arrastar move ----------
+let ponteiro = null;
+function painelEm(nx, ny){
+  for (let i=paineis.length-1;i>=0;i--){ const p=paineis[i];
+    if (nx>p.x && nx<p.x+p.w*escalaGlobal && ny>p.y && ny<p.y+p.h*escalaGlobal) return p; }
+  return null;
+}
+tela.addEventListener('pointerdown', e=>{
+  if (expandidoId || !inicio.hidden) return;
+  const nx = e.clientX/innerWidth, ny = e.clientY/innerHeight;
+  const p = painelEm(nx,ny);
+  ponteiro = { x0:nx, y0:ny, t:performance.now(), painel:p, dx:p?p.x-nx:0, dy:p?p.y-ny:0, moveu:0 };
+});
+tela.addEventListener('pointermove', e=>{
+  if (!ponteiro?.painel) return;
+  const nx = e.clientX/innerWidth, ny = e.clientY/innerHeight;
+  ponteiro.moveu = Math.max(ponteiro.moveu, Math.hypot(nx-ponteiro.x0, ny-ponteiro.y0));
+  if (ponteiro.moveu > .02){ ponteiro.painel.x = clamp(nx+ponteiro.dx,-.1,.92); ponteiro.painel.y = clamp(ny+ponteiro.dy,.04,.9); }
+});
+tela.addEventListener('pointerup', ()=>{
+  if (!ponteiro) return;
+  const foiClique = ponteiro.painel && ponteiro.moveu < .02 && performance.now()-ponteiro.t < 600;
+  const id = ponteiro.painel?.id; ponteiro = null;
+  if (foiClique) expandirPainel(id);
+});
+
 // ---------- modo demo: mãos sintéticas comandando (QA/prévia) ----------
 function maoSintetica(cx, cy, dedos, pinch = false){
   const s = .15, lm = new Array(21);
@@ -443,3 +663,4 @@ document.getElementById('btn-demo').addEventListener('click', ()=>{
   requestAnimationFrame(loopDemo);
 });
 if (demo) document.getElementById('btn-demo').click();
+if (params.get('expandir')) setTimeout(()=>expandirPainel(params.get('expandir')), 600);

@@ -6,7 +6,7 @@
 <title>JARVIS — Interface Holográfica | Kliq</title>
 <meta name="description" content="Interface holográfica estilo laboratório futurista controlada pelas mãos na câmera: painéis de luz, cubo 3D sobre a palma, pinch pra arrastar.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='34' fill='none' stroke='%2338e1ff' stroke-width='8'/><circle cx='50' cy='50' r='14' fill='%23bffcff'/></svg>">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <main class="palco">
@@ -39,6 +39,8 @@
         <div class="card"><div class="emoji">🤏</div><strong>Pinch (juntar polegar + indicador)</strong><span>Segure um painel ou o cubo e arraste pra onde quiser. Solte pra largar.</span></div>
         <div class="card"><div class="emoji">🙌</div><strong>Duas mãos afastando</strong><span>Afaste as duas mãos pra ampliar os hologramas; aproxime pra diminuir.</span></div>
         <div class="card"><div class="emoji">👋</div><strong>Varrer pro lado</strong><span>Mão aberta varrendo rápido troca o painel em destaque.</span></div>
+        <div class="card"><div class="emoji">👆</div><strong>Clicar / pinch rápido num painel</strong><span>O painel EXPANDE em tela grande com os detalhes: dólar, clima de Campinas, Selic, IPCA e até o Alerta Laranja 🍊. Clique de novo ou no ✕ pra fechar.</span></div>
+        <div class="card"><div class="emoji">🇧🇷</div><strong>Dados reais do Brasil</strong><span>Dólar/euro, clima, Selic, IPCA e população buscados ao vivo em APIs públicas (AwesomeAPI, Open-Meteo, Banco Central e IBGE).</span></div>
       </div>
       <p class="dica">Lugar iluminado, mãos inteiras no quadro. Funciona no celular e no PC, em pé ou deitado.</p>
     </div>
@@ -50,8 +52,19 @@
     <button id="btn-trocar" class="btn-ctl">🔄 Trocar câmera</button>
     <button id="btn-retry" class="btn-ctl" hidden>↻ Tentar de novo</button>
   </div>
-  <div class="rodape">holograma original · MediaPipe Hands · Kliq</div>
+  <section id="expandido" class="expandido" hidden aria-label="Painel expandido">
+    <div class="expandido-caixa">
+      <button id="btn-fechar-expandido" class="btn-fechar" aria-label="Fechar painel">✕</button>
+      <p class="expandido-selo" id="expandido-selo">HOLOGRAMA · DETALHES</p>
+      <h2 id="expandido-titulo">Painel</h2>
+      <div id="expandido-conteudo" class="expandido-conteudo"></div>
+      <p id="expandido-fonte" class="expandido-fonte"></p>
+      <p class="expandido-dica">clique em qualquer lugar, pinch rápido ou ✕ pra fechar</p>
+    </div>
+  </section>
+
+  <div class="rodape">holograma original · MediaPipe Hands · dados: AwesomeAPI · Open-Meteo · BCB · IBGE · Kliq</div>
 </main>
-<script type="module" src="script.js?v=1"></script>
+<script type="module" src="script.js?v=2"></script>
 </body>
 </html>
